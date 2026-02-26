@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GALERIE — Virtual Art Space</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Bebas+Neue&family=DM+Mono:wght@300;400&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --cream: #f5f0e8;
+    --charcoal: #1a1a1a;
+    --gold: #c9a84c;
+    --gold-dim: rgba(201,168,76,0.15);
+    --muted: #888;
+    --panel-bg: #0c0b09;
+    --danger: #cc6666;
+  }
+  body { background: var(--charcoal); color: var(--cream); font-family: 'Cormorant Garamond', serif; overflow: hidden; height: 100vh; width: 100vw; }
+
+  #canvas-container { position: fixed; inset: 0; }
+  canvas { display: block; width: 100% !important; height: 100% !important; }
+
+  /* ═══ UI OVERLAY ═══════════════════════════════════════════════ */
+  #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+
+  #header {
+    position: absolute; top: 0; left: 0; right: 0; padding: 20px 32px;
+    display: flex; justify-content: space-between; align-items: center;
+    background: linear-gradient(to bottom, rgba(20,16,10,0.92), transparent);
+  }
+  #logo { font-family: 'Bebas Neue', sans-serif; font-size: 2rem; letter-spacing: 0.2em; color: var(--gold); }
+  #header-subtitle { font-style: italic; font-size: 0.82rem; color: var(--muted); margin-top: 3px; letter-spacing: 0.06em; }
+  #controls-hint { font-family: 'DM Mono', monospace; font-size: 0.6rem; letter-spacing: 0.12em; color: var(--muted); text-align: right; line-height: 2; }
+
+  #bottom-bar {
+    position: absolute; bottom: 0; left: 0; right: 0; padding: 18px 32px;
+    background: linear-gradient(to top, rgba(20,16,10,0.95), transparent);
+    display: flex; align-items: center; gap: 14px; pointer-events: all;
+  }
+  .bar-btn { font-family: 'Bebas Neue', sans-serif; font-size: 0.9rem; letter-spacing: 0.2em; padding: 9px 22px; border: none; cursor: pointer; transition: all 0.2s; }
+  #template-btn { background: var(--gold); color: var(--charcoal); }
+  #template-btn:hover { background: var(--cream); }
+  #artwork-count { font-family: 'DM Mono', monospace; font-size: 0.68rem; color: var(--muted); letter-spacing: 0.1em; margin-left: auto; }
+
+  /* Crosshair */
+  #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 16px; height: 16px; opacity: 0.35; }
+  #crosshair::before, #crosshair::after { content: ''; position: absolute; background: var(--cream); }
+  #crosshair::before { width: 1px; height: 100%; left: 50%; top: 0; }
+  #crosshair::after  { width: 100%; height: 1px; top: 50%; left: 0; }
+
+  /* Toast */
+  #toast {
+    position: absolute; top: 76px; left: 50%; transform: translateX(-50%);
+    background: rgba(201,168,76,0.1); border: 1px solid var(--gold);
+    padding: 9px 22px; font-family: 'DM Mono', monospace; font-size: 0.68rem;
+    letter-spacing: 0.1em; color: var(--gold);
+    opacity: 0; transition: opacity 0.3s; pointer-events: none; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+
+  /* ═══ INFO PLATE (proximity HUD) ════════════════════════════════ */
+  #info-plate {
+    position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%);
+    background: rgba(12,11,9,0.97); border: 1px solid var(--gold);
+    padding: 14px 28px 12px; text-align: center;
+    opacity: 0; transition: opacity 0.35s; pointer-events: none;
+    white-space: nowrap; min-width: 220px;
+  }
+  #info-plate.visible { opacity: 1; pointer-events: all; z-index: 30; position: absolute; }
+  #info-plate h3 { font-size: 1.15rem; font-style: italic; color: var(--cream); }
+  #info-plate .plate-artist { font-size: 0.68rem; font-family: 'DM Mono', monospace; color: var(--muted); margin-top: 4px; }
+  #info-plate .plate-hints {
+    display: flex; gap: 14px; justify-content: center; margin-top: 10px;
+  }
+  .hint-chip {
+    font-family: 'DM Mono', monospace; font-size: 0.58rem; letter-spacing: 0.1em;
+    padding: 4px 10px; border: 1px solid #333; color: #666; cursor: pointer;
+    transition: all 0.2s; display: flex; align-items: center; gap: 5px;
+  }
+  .hint-chip:hover { border-color: var(--gold); color: var(--gold); }
+  .hint-chip.has-audio { border-color: #3a3020; color: #886633; }
+  .hint-chip.has-audio:hover { border-color: var(--gold); color: var(--gold); }
+  .hint-chip .chip-key {
+    display: inline-block; background: #222; border: 1px solid #444;
+    padding: 1px 5px; font-size: 0.55rem; border-radius: 2px;
+  }
+
+  /* ═══ DETAIL PANEL (slides in from right) ════════════════════════ */
+  #detail-panel {
+    position: fixed; top: 0; right: 0; bottom: 0;
+    width: 420px; max-width: 92vw;
+    background: var(--panel-bg);
+    border-left: 1px solid #1e1b14;
+    z-index: 100;
+    transform: translateX(100%);
+    transition: transform 0.42s cubic-bezier(0.22,1,0.36,1);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  #detail-panel.open { transform: translateX(0); pointer-events: all; }
+
+  #detail-close {
+    position: absolute; top: 18px; right: 20px;
+    background: none; border: none; color: var(--muted); font-size: 1.3rem;
+    cursor: pointer; transition: color 0.2s; z-index: 2; line-height: 1;
+  }
+  #detail-close:hover { color: var(--cream); }
+
+  /* Image banner */
+  #detail-img-wrap {
+    width: 100%; height: 220px; flex-shrink: 0; overflow: hidden;
+    background: #111; position: relative;
+  }
+  #detail-img {
+    width: 100%; height: 100%; object-fit: cover; object-position: center top;
+    filter: brightness(0.75);
+  }
+  #detail-img-gradient {
+    position: absolute; inset: 0;
+    background: linear-gradient(to bottom, transparent 40%, var(--panel-bg) 100%);
+  }
+
+  /* Scrollable body */
+  #detail-body {
+    flex: 1; overflow-y: auto; padding: 0 28px 32px;
+    scrollbar-width: thin; scrollbar-color: #2a2520 transparent;
+  }
+  #detail-body::-webkit-scrollbar { width: 4px; }
+  #detail-body::-webkit-scrollbar-thumb { background: #2a2520; }
+
+  #detail-title {
+    font-size: 1.7rem; font-style: italic; line-height: 1.2;
+    color: var(--cream); margin-bottom: 4px; margin-top: 8px;
+  }
+  #detail-artist {
+    font-family: 'DM Mono', monospace; font-size: 0.7rem;
+    color: var(--gold); letter-spacing: 0.12em; margin-bottom: 6px;
+  }
+  #detail-year {
+    font-family: 'DM Mono', monospace; font-size: 0.62rem;
+    color: var(--muted); letter-spacing: 0.1em; margin-bottom: 20px;
+  }
+
+  /* Divider */
+  .detail-divider {
+    width: 32px; height: 1px; background: var(--gold);
+    margin-bottom: 18px; opacity: 0.5;
+  }
+
+  #detail-description {
+    font-size: 1.02rem; line-height: 1.75; color: #ccc8be;
+    font-weight: 300; letter-spacing: 0.01em;
+  }
+  #detail-description p + p { margin-top: 14px; }
+
+  /* Tags */
+  #detail-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 20px; }
+  .detail-tag {
+    font-family: 'DM Mono', monospace; font-size: 0.58rem; letter-spacing: 0.1em;
+    padding: 4px 10px; border: 1px solid #2a2520; color: #666;
+    text-transform: uppercase;
+  }
+
+  /* ═══ AUDIO PLAYER ══════════════════════════════════════════════ */
+  #audio-section {
+    margin-top: 24px; background: #111009;
+    border: 1px solid #1e1b14; padding: 16px 18px;
+  }
+  #audio-label {
+    font-family: 'DM Mono', monospace; font-size: 0.6rem;
+    letter-spacing: 0.15em; color: var(--muted); margin-bottom: 12px;
+    text-transform: uppercase; display: flex; align-items: center; gap: 8px;
+  }
+  #audio-label::before {
+    content: ''; display: inline-block; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--gold); animation: pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:0.3;transform:scale(1)} 50%{opacity:1;transform:scale(1.3)} }
+  #audio-label.paused::before { animation: none; opacity: 0.2; }
+
+  .audio-controls { display: flex; align-items: center; gap: 12px; }
+  #play-pause-btn {
+    width: 38px; height: 38px; border-radius: 50%;
+    background: var(--gold); border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s; flex-shrink: 0; color: var(--charcoal);
+    font-size: 0.9rem;
+  }
+  #play-pause-btn:hover { background: var(--cream); transform: scale(1.05); }
+
+  #audio-progress-wrap {
+    flex: 1; cursor: pointer; padding: 8px 0; position: relative;
+  }
+  #audio-track {
+    width: 100%; height: 2px; background: #2a2520; position: relative;
+  }
+  #audio-fill { height: 100%; background: var(--gold); width: 0%; transition: width 0.1s linear; }
+  #audio-thumb {
+    position: absolute; top: 50%; right: -5px; transform: translateY(-50%);
+    width: 10px; height: 10px; border-radius: 50%; background: var(--gold);
+    transition: left 0.1s linear;
+  }
+  #audio-time {
+    font-family: 'DM Mono', monospace; font-size: 0.6rem; color: var(--muted);
+    white-space: nowrap; flex-shrink: 0; min-width: 72px; text-align: right;
+  }
+  #audio-no-src {
+    font-family: 'DM Mono', monospace; font-size: 0.65rem; color: #444;
+    letter-spacing: 0.08em; display: none;
+  }
+
+  /* Ambient audio note */
+  #audio-track-name {
+    font-size: 0.8rem; font-style: italic; color: #554c3a;
+    margin-top: 10px; line-height: 1.4;
+  }
+
+  /* ═══ TEMPLATE EDITOR ═══════════════════════════════════════════ */
+  #template-panel {
+    position: fixed; inset: 0;
+    background: rgba(6,5,3,0.94); backdrop-filter: blur(14px);
+    z-index: 200; display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.3s;
+  }
+  #template-panel.open { opacity: 1; pointer-events: all; }
+
+  #template-box {
+    background: #0e0d0b; border: 1px solid #2a2620;
+    width: 880px; max-width: 96vw; max-height: 92vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  #gallery-info-section { padding: 22px 36px 0; flex-shrink: 0; }
+  #gallery-info-section h3 { font-family: 'Bebas Neue', sans-serif; font-size: 0.85rem; letter-spacing: 0.2em; color: var(--muted); margin-bottom: 10px; }
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .info-grid label { display: block; font-family: 'DM Mono', monospace; font-size: 0.58rem; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+  .info-grid input { width: 100%; padding: 8px 11px; background: #161410; border: 1px solid #2e2a22; color: var(--cream); font-family: 'DM Mono', monospace; font-size: 0.73rem; outline: none; transition: border-color 0.2s; }
+  .info-grid input:focus { border-color: var(--gold); }
+
+  #template-header { padding: 18px 36px 14px; border-bottom: 1px solid #1a1810; display: flex; justify-content: space-between; align-items: flex-start; flex-shrink: 0; }
+  #template-header h2 { font-family: 'Bebas Neue', sans-serif; font-size: 1.5rem; letter-spacing: 0.2em; color: var(--gold); }
+  #template-header p { font-family: 'DM Mono', monospace; font-size: 0.6rem; color: var(--muted); margin-top: 6px; line-height: 1.7; letter-spacing: 0.04em; }
+  #close-template { background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; padding: 2px 0; transition: color 0.2s; flex-shrink: 0; margin-left: 20px; }
+  #close-template:hover { color: var(--cream); }
+
+  #wall-tabs { display: flex; border-bottom: 1px solid #1a1810; flex-shrink: 0; }
+  .wall-tab { flex: 1; padding: 11px 8px; font-family: 'DM Mono', monospace; font-size: 0.63rem; letter-spacing: 0.12em; text-transform: uppercase; background: transparent; border: none; color: var(--muted); cursor: pointer; transition: all 0.2s; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .wall-tab:hover { color: var(--cream); }
+  .wall-tab.active { color: var(--gold); border-bottom-color: var(--gold); }
+
+  /* Artwork rows — expanded grid for description + audio */
+  #rows-container { padding: 14px 36px 8px; overflow-y: auto; flex: 1; min-height: 0; }
+
+  .artwork-row {
+    background: #111009; border: 1px solid #1e1b14;
+    padding: 14px 16px; margin-bottom: 10px; position: relative;
+  }
+  .row-top { display: grid; grid-template-columns: 1fr 160px 140px 32px; gap: 8px; align-items: end; margin-bottom: 10px; }
+  .row-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row-full { margin-top: 8px; }
+
+  .artwork-row label { display: block; font-family: 'DM Mono', monospace; font-size: 0.57rem; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+  .artwork-row input, .artwork-row textarea {
+    width: 100%; padding: 7px 10px;
+    background: #0c0b09; border: 1px solid #2a2520;
+    color: var(--cream); font-family: 'DM Mono', monospace; font-size: 0.7rem;
+    outline: none; transition: border-color 0.2s; resize: vertical;
+  }
+  .artwork-row input:focus, .artwork-row textarea:focus { border-color: var(--gold); }
+  .artwork-row input::placeholder, .artwork-row textarea::placeholder { color: #333; }
+  .artwork-row textarea { min-height: 60px; font-family: 'Cormorant Garamond', serif; font-size: 0.85rem; line-height: 1.5; }
+
+  .delete-row-btn { width: 32px; height: 32px; background: transparent; border: 1px solid #2a1a1a; color: #664444; cursor: pointer; font-size: 0.8rem; transition: all 0.2s; flex-shrink: 0; }
+  .delete-row-btn:hover { background: #2a1a1a; color: var(--danger); }
+
+  .row-number { position: absolute; top: 10px; right: 56px; font-family: 'DM Mono', monospace; font-size: 0.55rem; color: #333; letter-spacing: 0.1em; }
+
+  #add-row-btn { font-family: 'DM Mono', monospace; font-size: 0.62rem; letter-spacing: 0.12em; padding: 10px 18px; background: transparent; border: 1px dashed #222; color: #444; cursor: pointer; width: 100%; margin-top: 2px; margin-bottom: 14px; transition: all 0.2s; }
+  #add-row-btn:hover { border-color: var(--gold); color: var(--gold); }
+
+  #template-footer { padding: 16px 36px; border-top: 1px solid #1a1810; display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
+  .tpl-btn { font-family: 'Bebas Neue', sans-serif; font-size: 0.9rem; letter-spacing: 0.18em; padding: 10px 26px; cursor: pointer; border: none; transition: all 0.2s; }
+  .tpl-btn-primary { background: var(--gold); color: var(--charcoal); }
+  .tpl-btn-primary:hover { background: var(--cream); }
+  .tpl-btn-secondary { background: transparent; border: 1px solid #2e2a22; color: var(--muted); }
+  .tpl-btn-secondary:hover { border-color: var(--cream); color: var(--cream); }
+  .tpl-btn-danger { background: transparent; border: 1px solid #2a1a1a; color: #664444; margin-left: auto; }
+  .tpl-btn-danger:hover { background: #2a1a1a; color: var(--danger); }
+
+  /* ═══ START SCREEN ══════════════════════════════════════════════ */
+  #start-screen {
+    position: fixed; inset: 0; background: var(--charcoal); z-index: 300;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; transition: opacity 0.7s;
+  }
+  #start-screen h1 { font-family: 'Bebas Neue', sans-serif; font-size: clamp(3rem,10vw,7rem); letter-spacing: 0.3em; color: var(--gold); }
+  #gallery-display-title { font-family: 'Cormorant Garamond', serif; font-style: italic; font-size: 1.3rem; color: var(--cream); letter-spacing: 0.06em; opacity: 0.85; }
+  #gallery-display-subtitle { font-family: 'DM Mono', monospace; font-size: 0.68rem; color: var(--muted); letter-spacing: 0.1em; }
+  #enter-btn { margin-top: 14px; font-family: 'Bebas Neue', sans-serif; font-size: 1rem; letter-spacing: 0.3em; padding: 14px 52px; background: transparent; border: 1px solid var(--gold); color: var(--gold); cursor: pointer; transition: all 0.3s; }
+  #enter-btn:hover { background: var(--gold); color: var(--charcoal); }
+  #start-loading { font-family: 'DM Mono', monospace; font-size: 0.63rem; color: var(--muted); letter-spacing: 0.15em; min-height: 1em; }
+
+  /* ═══ PORTRAIT WARNING ══════════════════════════════════════════ */
+  #portrait-warning {
+    display: none;
+    position: fixed; inset: 0; z-index: 9999;
+    background: var(--charcoal);
+    flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    text-align: center; padding: 32px;
+  }
+  #portrait-warning .rotate-icon { font-size: 3rem; animation: rotateHint 2s ease-in-out infinite; }
+  @keyframes rotateHint { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(90deg)} }
+  #portrait-warning h2 { font-family: 'Bebas Neue', sans-serif; font-size: 1.8rem; letter-spacing: 0.2em; color: var(--gold); }
+  #portrait-warning p  { font-family: 'DM Mono', monospace; font-size: 0.7rem; color: var(--muted); letter-spacing: 0.1em; line-height: 1.8; }
+  @media (orientation: portrait) and (max-width: 768px) {
+    #portrait-warning { display: flex; }
+  }
+
+  /* ═══ MOBILE JOYSTICK CONTROLS ══════════════════════════════════ */
+  /* Only shown on touch devices in landscape */
+  #mobile-controls {
+    display: none;
+    position: fixed; inset: 0; z-index: 20;
+    pointer-events: none; /* children selectively get pointer-events */
+  }
+  .touch-device #mobile-controls { display: block; }
+
+  /* Left half = joystick zone */
+  #joystick-zone {
+    position: absolute;
+    left: 0; bottom: 0;
+    width: 42%; height: 100%;
+    pointer-events: all;
+    /* No visual — touch anywhere in zone */
+  }
+
+  /* Right half = look zone */
+  #look-zone {
+    position: absolute;
+    right: 0; bottom: 0;
+    width: 58%; height: 100%;
+    pointer-events: all;
+  }
+
+  /* Joystick base ring — appears at touch point */
+  #joystick-base {
+    position: absolute;
+    width: 110px; height: 110px;
+    border-radius: 50%;
+    border: 2px solid rgba(201,168,76,0.25);
+    background: rgba(12,10,6,0.45);
+    transform: translate(-50%, -50%);
+    display: none;
+    pointer-events: none;
+    backdrop-filter: blur(4px);
+  }
+  #joystick-base.active { display: block; }
+
+  /* Joystick thumb */
+  #joystick-thumb {
+    position: absolute;
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, rgba(201,168,76,0.9), rgba(160,120,30,0.7));
+    border: 2px solid rgba(201,168,76,0.6);
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 12px rgba(201,168,76,0.3);
+    transition: transform 0.05s;
+  }
+
+  /* Cardinal direction ticks on base */
+  #joystick-base::before, #joystick-base::after {
+    content: '';
+    position: absolute;
+    background: rgba(201,168,76,0.2);
+  }
+  #joystick-base::before { width: 1px; height: 100%; left: 50%; top: 0; }
+  #joystick-base::after  { width: 100%; height: 1px; top: 50%; left: 0; }
+
+  /* Interact button (E key equivalent) */
+  #interact-btn {
+    position: fixed;
+    right: 22px; bottom: 90px;
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    background: rgba(12,10,6,0.6);
+    border: 2px solid rgba(201,168,76,0.4);
+    color: var(--gold);
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 0.75rem; letter-spacing: 0.15em;
+    display: none; align-items: center; justify-content: center;
+    cursor: pointer; pointer-events: all;
+    transition: all 0.15s;
+    backdrop-filter: blur(4px);
+    text-align: center; line-height: 1.2;
+    flex-direction: column; gap: 1px;
+    z-index: 110;
+  }
+  .touch-device #interact-btn { display: flex; }
+  #interact-btn.highlighted {
+    border-color: var(--gold);
+    background: rgba(201,168,76,0.18);
+    box-shadow: 0 0 16px rgba(201,168,76,0.35);
+    animation: interactPulse 1.2s ease-in-out infinite;
+  }
+  @keyframes interactPulse { 0%,100%{box-shadow:0 0 10px rgba(201,168,76,0.25)} 50%{box-shadow:0 0 22px rgba(201,168,76,0.6)} }
+  #interact-btn .interact-icon { font-size: 1.3rem; line-height: 1; }
+  #interact-btn .interact-label { font-size: 0.48rem; color: rgba(201,168,76,0.7); }
+
+  /* Disable touch controls when detail panel is open */
+  body.detail-open #mobile-controls { pointer-events: none !important; }
+  body.detail-open #interact-btn { pointer-events: none !important; display: none !important; }
+
+  /* Look zone ripple hint */
+  #look-hint {
+    position: absolute;
+    right: 100px; top: 50%;
+    transform: translateY(-50%);
+    font-family: 'DM Mono', monospace; font-size: 0.55rem;
+    letter-spacing: 0.12em; color: rgba(255,255,255,0.12);
+    pointer-events: none;
+    transition: opacity 0.5s;
+  }
+
+  /* Mobile: shrink header, move info plate up a bit, hide keyboard hint */
+  @media (max-width: 900px) and (orientation: landscape) {
+    #header { padding: 10px 16px; }
+    #logo { font-size: 1.4rem; }
+    #header-subtitle { font-size: 0.7rem; }
+    #controls-hint { display: none; }
+    #bottom-bar { padding: 10px 16px; }
+    .bar-btn { padding: 7px 14px; font-size: 0.78rem; }
+    #info-plate { bottom: 68px; padding: 10px 18px 9px; }
+    #info-plate h3 { font-size: 1rem; }
+    /* Make detail panel full-screen on mobile */
+    #detail-panel { width: 100%; max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Start Screen -->
+<div id="start-screen">
+  <h1>GALERIE</h1>
+  <div id="gallery-display-title"></div>
+  <div id="gallery-display-subtitle"></div>
+  <button id="enter-btn">ENTER THE GALLERY</button>
+  <div id="start-loading"></div>
+</div>
+
+<!-- 3D Canvas -->
+<div id="canvas-container"></div>
+
+<!-- Portrait warning (mobile only) -->
+<div id="portrait-warning">
+  <div class="rotate-icon">📱</div>
+  <h2>ROTATE YOUR DEVICE</h2>
+  <p>GALERIE is best experienced<br>in landscape mode.</p>
+</div>
+
+<!-- Mobile touch controls -->
+<div id="mobile-controls">
+  <!-- Left zone: joystick -->
+  <div id="joystick-zone">
+    <div id="joystick-base">
+      <div id="joystick-thumb"></div>
+    </div>
+  </div>
+  <!-- Right zone: look/camera swipe -->
+  <div id="look-zone">
+    <div id="look-hint">SWIPE TO LOOK</div>
+  </div>
+</div>
+
+<!-- Interact button (shown on touch only, positioned outside #ui so it's always on top) -->
+<button id="interact-btn" title="View details">
+  <span class="interact-icon">🖼</span>
+  <span class="interact-label">DETAILS</span>
+</button>
+
+<!-- UI -->
+<div id="ui">
+  <div id="header">
+    <div>
+      <div id="logo">GALERIE</div>
+      <div id="header-subtitle"></div>
+    </div>
+    <div id="controls-hint">
+      WASD / ARROWS — MOVE<br>
+      MOUSE — LOOK · CLICK — LOCK<br>
+      E — VIEW DETAIL / AUDIO
+    </div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="crosshair"></div>
+
+  <!-- Proximity info plate -->
+  <div id="info-plate">
+    <h3 id="plate-title">Untitled</h3>
+    <div class="plate-artist" id="plate-artist"></div>
+    <div class="plate-hints">
+      <div class="hint-chip" id="detail-chip" title="View details">
+        <span class="chip-key">E</span> DETAILS
+      </div>
+      <div class="hint-chip has-audio" id="audio-chip" title="Play audio" style="display:none">
+        <span>♪</span> AUDIO
+      </div>
+    </div>
+  </div>
+
+  <div id="bottom-bar">
+    <button class="bar-btn" id="template-btn">⚙ EDIT GALLERY</button>
+    <span id="artwork-count">0 artworks</span>
+  </div>
+</div>
+
+<!-- Detail / Audio Panel -->
+<div id="detail-panel">
+  <button id="detail-close">✕</button>
+
+  <div id="detail-img-wrap">
+    <img id="detail-img" src="" alt="" />
+    <div id="detail-img-gradient"></div>
+  </div>
+
+  <div id="detail-body">
+    <div id="detail-title">Untitled</div>
+    <div id="detail-artist"></div>
+    <div id="detail-year"></div>
+    <div class="detail-divider"></div>
+    <div id="detail-description"></div>
+    <div id="detail-tags"></div>
+
+    <!-- Audio Player -->
+    <div id="audio-section">
+      <div id="audio-label" class="paused">AUDIO GUIDE</div>
+      <div id="audio-no-src">No audio available for this artwork.</div>
+      <div class="audio-controls" id="audio-controls">
+        <button id="play-pause-btn" title="Play/Pause">▶</button>
+        <div id="audio-progress-wrap">
+          <div id="audio-track">
+            <div id="audio-fill"></div>
+            <div id="audio-thumb"></div>
+          </div>
+        </div>
+        <div id="audio-time">0:00 / 0:00</div>
+      </div>
+      <div id="audio-track-name"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Template Editor -->
+<div id="template-panel">
+  <div id="template-box">
+
+    <div id="gallery-info-section">
+      <h3>GALLERY INFO</h3>
+      <div class="info-grid">
+        <div><label>Gallery Name</label><input type="text" id="gallery-name" placeholder="My Exhibition" /></div>
+        <div><label>Curator / Artist</label><input type="text" id="gallery-curator" placeholder="Your name" /></div>
+      </div>
+    </div>
+
+    <div id="template-header">
+      <div>
+        <h2>ARTWORKS BY WALL</h2>
+        <p>Paste image URLs, write descriptions, and optionally add an audio URL per artwork.<br>
+           Images are auto-centered and auto-sized. Press <strong style="color:var(--cream)">E</strong> near any artwork to view its detail panel.</p>
+      </div>
+      <button id="close-template">✕</button>
+    </div>
+
+    <div id="wall-tabs">
+      <button class="wall-tab active" data-wall="0">North</button>
+      <button class="wall-tab" data-wall="1">South</button>
+      <button class="wall-tab" data-wall="2">East</button>
+      <button class="wall-tab" data-wall="3">West</button>
+    </div>
+
+    <div id="rows-container"></div>
+
+    <div id="template-footer">
+      <button class="tpl-btn tpl-btn-primary" id="apply-btn">✓ APPLY TO GALLERY</button>
+      <button class="tpl-btn tpl-btn-secondary" id="cancel-tpl-btn">CANCEL</button>
+      <button class="tpl-btn tpl-btn-danger" id="clear-wall-btn">CLEAR THIS WALL</button>
+    </div>
+  </div>
+</div>
+
+<audio id="global-audio" preload="none"></audio>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ════════════════════════════════════════════════════════════════
+//  GALLERY TEMPLATE  — edit this section to configure your gallery
+// ════════════════════════════════════════════════════════════════
+
+let galleryName    = 'Masters of digital poster';
+let galleryCurator = 'The Students of XI P 3 SMA SANTA MARIA YOGYAKARTA';
+
+// Detect touch early so event listeners can reference it
+const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+/*
+  Each artwork entry can have:
+    url         — image URL (required)
+    title       — artwork title
+    artist      — artist name
+    year        — year / period (optional)
+    description — long text shown in the detail panel (supports \n\n for paragraphs)
+    tags        — array of strings shown as chips (e.g. ["Oil on Canvas", "Baroque"])
+    audioUrl    — URL to an mp3/ogg audio file; can be a spoken guide, music, etc.
+    audioLabel  — small label under the player, e.g. "Narrated by Dr. Smith"
+*/
+
+const wallTemplate = [
+
+  // ── NORTH WALL ─────────────────────────────────────────────────────
+  [
+    {
+      url:    'https://ik.imagekit.io/garxvoid/jesselyn.jpeg',
+      title:  'Using AI wont make student lazy',
+      artist: 'Jeselyn Alvira Givenia Leda',
+      year:   '2026',
+      description: `Saffron Shadows is an intimate exploration of the intersection between rigid geometry and human softness. Captured during the height of the golden hour, the piece utilizes the mechanical lines of window blinds to bisect the frame, creating a rhythmic pattern of light and shadow that dances across the subject’s form.\n\nThe subject’s expression is one of quiet contemplation, caught in a moment of stillness that feels both cinematic and deeply personal. The warmth of the color palette—dominated by rich ochres and honeyed ambers—evokes a sense of late-summer nostalgia, turning a simple domestic setting into a luminous sanctuary.\n\nGarxvoid’s mastery of high-contrast lighting transforms the flat surface of the photograph into a textured landscape. By layering these linear shadows over the organic curves of the face, the work highlights the tension between the structured environments we inhabit and the fluid nature of our internal lives.`,
+      tags:   ['Portrait Photography', 'Cinematic Lighting', 'Chiaroscuro', 'Minimalism'],
+      audioUrl:   'https://dswa1xdat8uez.cloudfront.net/2cfjr%2Ffile%2Fdcdd1ae3cdf1f16e5fc0bc885b13c72e_66772382b3f68e8088f8392a7f0f07a4.mp3?response-content-disposition=inline%3Bfilename%3D%22dcdd1ae3cdf1f16e5fc0bc885b13c72e_66772382b3f68e8088f8392a7f0f07a4.mp3%22%3B&response-content-type=audio%2Fmpeg&Expires=1771621879&Signature=ZVU6UWgdYhZ7n7tPPeTvlY0q~hUiqVs~x6vBM0FR7k-HZTuWlbOsffOULfBymIybfNqwDtmvTh2pH4ABK0jhHTspjNz1COGXlbbNlHh1J44h~NXiihMgMsf~qZOfdkxlskPMNDwOV6PnH8kbT2z0v~nqRb1ueKWjUVly7dR2GlSodcbA98g3Pmh1fRD-cW6pLR7Tl8ayLoM9en45jl0G8EunLggQH3-MEYrXJOKzePD1JI05xVinhPjQTm3yQCnRr51Kchit9O-hDWhU2ANciU6mkbexnw6eXhaHXtZ~21ZP5v-Us3GUABa6yXl5Y1V9sCkEvDssFbijGqnnq8pf1Q__&Key-Pair-Id=APKAJT5WQLLEOADKLHBQ',
+      audioLabel: 'Audio guide — Louvre Museum'
+    },
+    {
+      url:    '',
+      title:  '',
+      artist: 'Garxvoid',
+      year:   '2024',
+      description: ``,
+      tags:   ['Minimalism', 'Architectural', 'Urban Summer', 'Outdoor Photography'],
+      audioUrl:   '',
+      audioLabel: 'MoMA Audio Guide'
+    },
+    {
+      url:    'https://ik.imagekit.io/garxvoid/DINDA.png',
+      title:  'Ember’s Rest',
+      artist: 'Dinda Anjes',
+      year:   '2026',
+      description: ``,
+      tags:   ['Opportunity', 'Natural Scenery', 'peaceful life', 'Relaxed'],
+      audioUrl:   '',
+      audioLabel: 'Uffizi Gallery Audio'
+    },
+  ],
+
+  // ── SOUTH WALL ─────────────────────────────────────────────────────
+  [
+    {
+      url:    'https://ik.imagekit.io/garxvoid/terena.jpeg',
+      title:  'Frugal Living Is The Best Way To Survive In This Economy',
+      artist: 'Terena Nefetiri Gumala',
+      year:   '2026',
+      description: `Frugal living is a lifestyle that emphasizes wise and frugal financial management. The main goal is to reduce expenses by buying items that are really needed while avoiding waste.\n\nFirst, Frugal living makes us wise and accustomed to managing finances, so that we have savings for urgent situations. We become more accustomed to finding solutions when experiencing difficulties.\n\nApplying frugal living can help to manage finances well. with frugal living. We become disciplined in using money to avoid waste. In the Long Term, Frugal Living can be the Foundation to achieve the future because we already have savings.`,
+      tags:   ['Solution', 'Saving', 'Foundation', 'Future'],
+      audioUrl:   '',
+      audioLabel: ''
+    },
+    {
+      url:    '',
+      title:  '',
+      artist: 'Garxvoid',
+      year:   '2024',
+      description: ``,
+      tags:   ['Street Photography', 'Urban Life', 'Candid Portrait', 'Shallow Depth of Field'],
+      audioUrl:   '',
+      audioLabel: 'Louvre Museum Audio Guide'
+    },
+  ],
+
+  // ── EAST WALL ──────────────────────────────────────────────────────
+  [
+    {
+      url:    'https://ik.imagekit.io/garxvoid/angel.jpg?updatedAt=1771980265244',
+      title:  'Students Should Limit the Use of AI',
+      artist: 'Angela Kyla Nathania',
+      year:   '2026',
+      description: `I agree that students should limit the use of AI in their learning process. Although AI can help students complete tasks more quickly, using it too much can negatively affect their thinking skills and learning development.\n\nFirst, AI can make students lose their critical thinking skills. Critical thinking is the ability to analyze, question, and understand information deeply. When students depend on AI to answer questions or solve problems, they do not try to think by themselves. For example, if students always use AI to write essays or solve math problems, they may not understand the material clearly. As a result, they will find it difficult to answer similar questions in exams or real-life situations without AI.\n\nSecond, using AI too much can make students rely on it and become lazy to think critically. When AI provides instant answers, students may choose the easiest way instead of trying to solve problems on their own. This habit can reduce their motivation to learn and explore new ideas. Over time, students may feel they cannot complete assignments without AI. This dependence can weaken their confidence and independence in learning.\n\nIn conclusion, students should limit the use of AI because it can reduce their critical thinking skills and make them too dependent on technology. AI should only be used as a supporting tool, not as a replacement for students’ own thinking and effort. By limiting AI use, students can develop stronger thinking skills and become more independent learners.`,
+      tags:   ['Critical Thinking', 'Laziness', 'Instant Answer', 'Dependance'],
+      audioUrl:   '',
+      audioLabel: ''
+    },
+    {
+      url:    '',
+      title:  '',
+      artist: 'Garxvoid',
+      year:   '2024',
+      description: ``,
+      tags:   ['90s Aesthetic', 'Retro Grunge', 'Candid Portraiture', 'Vintage Nostalgia'],
+      audioUrl:   '',
+      audioLabel: 'National Gallery London Audio'
+    },
+  ],
+
+  // ── WEST WALL ──────────────────────────────────────────────────────
+  [
+    {
+      url:    '',
+      title:  'The Sovereign Pair',
+      artist: 'Garxvoid',
+      year:   '2024',
+      description: ``,
+      tags:   ['Modern Noir', 'Power Dynamic', 'Cinematic Portraiture', 'Indigo Palette'],
+      audioUrl:   '',
+      audioLabel: 'Vatican Museums Audio Guide'
+    },
+  ],
+
+];
+
+// ════════════════════════════════════════════════════════════════
+//  THREE.JS SCENE
+// ════════════════════════════════════════════════════════════════
+const container = document.getElementById('canvas-container');
+const scene     = new THREE.Scene();
+scene.background = new THREE.Color(0x130f0a);
+scene.fog        = new THREE.Fog(0x130f0a, 8, 34);
+
+const camera = new THREE.PerspectiveCamera(68, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0, 1.7, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+// ── Room ─────────────────────────────────────────────────────
+const RW=22, RH=5.5, RD=22;
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(RW,RD), new THREE.MeshLambertMaterial({color:0x181410}));
+floor.rotation.x=-Math.PI/2; floor.receiveShadow=true; scene.add(floor);
+const ceil  = new THREE.Mesh(new THREE.PlaneGeometry(RW,RD), new THREE.MeshLambertMaterial({color:0x0e0e0e}));
+ceil.rotation.x=Math.PI/2; ceil.position.y=RH; scene.add(ceil);
+
+function mkWall(w,h,x,y,z,ry){ const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshLambertMaterial({color:0x221e18})); m.position.set(x,y,z); m.rotation.y=ry; m.receiveShadow=true; scene.add(m); }
+mkWall(RW,RH, 0,RH/2,-RD/2, 0);
+mkWall(RW,RH, 0,RH/2, RD/2, Math.PI);
+mkWall(RD,RH,  RW/2,RH/2,0, -Math.PI/2);
+mkWall(RD,RH, -RW/2,RH/2,0,  Math.PI/2);
+
+function mkTrim(w,x,z,ry){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,0.12,0.04),new THREE.MeshLambertMaterial({color:0xb8943e})); m.position.set(x,0.06,z); m.rotation.y=ry; scene.add(m); }
+mkTrim(RW,0,-RD/2+0.02, 0); mkTrim(RW,0, RD/2-0.02, 0);
+mkTrim(RD,0,0, Math.PI/2);  mkTrim(RD,0,0,-Math.PI/2);
+
+// ── Lighting ─────────────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0xfff8e8, 0.25));
+[[-6,-6],[6,-6],[-6,6],[6,6],[0,0],[-6,0],[6,0],[0,-6],[0,6]].forEach(([x,z])=>{
+  const s=new THREE.SpotLight(0xfff0d0,1.0,18,Math.PI/7,0.55,1.8);
+  s.position.set(x,RH-0.1,z); s.target.position.set(x,0,z); s.castShadow=true;
+  scene.add(s); scene.add(s.target);
+  const f=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.25,6),new THREE.MeshLambertMaterial({color:0x666666}));
+  f.position.set(x,RH-0.12,z); scene.add(f);
+});
+
+// ════════════════════════════════════════════════════════════════
+//  WALL DEFINITIONS & LAYOUT
+// ════════════════════════════════════════════════════════════════
+const wallDefs = [
+  {name:'North', sAxis:'x', wAxis:'z', wVal:-RD/2+0.07, artY:2.0, ry:0},
+  {name:'South', sAxis:'x', wAxis:'z', wVal: RD/2-0.07, artY:2.0, ry:Math.PI},
+  {name:'East',  sAxis:'z', wAxis:'x', wVal: RW/2-0.07, artY:2.0, ry:-Math.PI/2},
+  {name:'West',  sAxis:'z', wAxis:'x', wVal:-RW/2+0.07, artY:2.0, ry: Math.PI/2},
+];
+
+const wallArtworks = [[],[],[],[]]; // { group, spot, spotTarget, data }
+
+const ART_H=2.0, GAP=0.5, PAD=0.09, USABLE=RW-1.8, MAX_W=4.8;
+
+function clearWall(wi){ wallArtworks[wi].forEach(a=>{ scene.remove(a.group); scene.remove(a.spot); scene.remove(a.spotTarget); a.group.traverse(o=>{ if(o.geometry)o.geometry.dispose(); if(o.material){if(o.material.map)o.material.map.dispose(); o.material.dispose();} }); }); wallArtworks[wi]=[]; }
+
+function buildWall(wi, items){
+  clearWall(wi);
+  if(!items||!items.length){updateCount();return;}
+  const def=wallDefs[wi], n=items.length;
+  const res=new Array(n).fill(null); let done=0;
+  items.forEach((item,i)=>{
+    const L=new THREE.TextureLoader(); L.crossOrigin='anonymous';
+    L.load(item.url, tex=>{ tex.encoding=THREE.sRGBEncoding; res[i]={tex,...item}; if(++done===n)layoutWall(wi,def,res); },
+    undefined, ()=>{ res[i]={tex:null,...item}; if(++done===n)layoutWall(wi,def,res); });
+  });
+}
+
+function layoutWall(wi, def, res){
+  const aws=res.map(r=>{ if(!r.tex)return ART_H; const a=r.tex.image.width/r.tex.image.height; return Math.min(ART_H*a,MAX_W); });
+  const fws=aws.map(w=>w+PAD*2), fh=ART_H+PAD*2;
+  const rawW=fws.reduce((s,w)=>s+w,0)+GAP*(res.length-1);
+  const sc=rawW>USABLE?USABLE/rawW:1;
+  const sfws=fws.map(w=>w*sc), saws=aws.map(w=>w*sc);
+  const sAH=ART_H*sc, sFH=fh*sc, sG=GAP*sc;
+  const tot=sfws.reduce((s,w)=>s+w,0)+sG*(res.length-1);
+  let cur=-tot/2;
+
+  res.forEach((r,i)=>{
+    const fw=sfws[i], aw=saws[i], cx=cur+fw/2; cur+=fw+sG;
+    const frame=new THREE.Mesh(new THREE.BoxGeometry(fw,sFH,0.06),new THREE.MeshLambertMaterial({color:0xb8943e}));
+    const artM=r.tex?new THREE.MeshBasicMaterial({map:r.tex}):new THREE.MeshLambertMaterial({color:0x2a2518});
+    const art=new THREE.Mesh(new THREE.PlaneGeometry(aw,sAH),artM); art.position.z=0.046;
+    const grp=new THREE.Group(); grp.add(frame); grp.add(art);
+    def.sAxis==='x'?grp.position.set(cx,def.artY,def.wVal):grp.position.set(def.wVal,def.artY,cx);
+    grp.rotation.y=def.ry;
+
+    const lp=grp.position.clone(); lp.y=RH-0.15;
+    const nudge=3.2;
+    def.sAxis==='x'?(lp.z+=def.wVal<0?nudge:-nudge):(lp.x+=def.wVal<0?nudge:-nudge);
+    const spot=new THREE.SpotLight(0xfff5dc,3.0,11,Math.PI/9,0.3,2);
+    spot.position.copy(lp);
+    const st=new THREE.Object3D(); st.position.copy(grp.position); spot.target=st;
+    scene.add(st); scene.add(spot); scene.add(grp);
+    wallArtworks[wi].push({group:grp, spot, spotTarget:st, data:r});
+  });
+  updateCount();
+}
+
+function updateCount(){ const n=wallArtworks.flat().length; document.getElementById('artwork-count').textContent=`${n} artwork${n!==1?'s':''}`; }
+
+// ════════════════════════════════════════════════════════════════
+//  CONTROLS
+// ════════════════════════════════════════════════════════════════
+let yaw=0,pitch=0,mF=false,mB=false,mL=false,mR=false,locked=false;
+const vel=new THREE.Vector3();
+
+document.addEventListener('pointerlockchange',()=>{ locked=document.pointerLockElement===renderer.domElement; });
+renderer.domElement.addEventListener('click',()=>{ if(!document.getElementById('template-panel').classList.contains('open')&&!document.getElementById('detail-panel').classList.contains('open')) renderer.domElement.requestPointerLock(); });
+document.addEventListener('mousemove',e=>{ if(!locked)return; yaw-=e.movementX*0.0022; pitch-=e.movementY*0.0022; pitch=Math.max(-Math.PI/3,Math.min(Math.PI/3,pitch)); });
+document.addEventListener('keydown',e=>{
+  if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
+  if(e.key==='w'||e.key==='W'||e.key==='ArrowUp')   mF=true;
+  if(e.key==='s'||e.key==='S'||e.key==='ArrowDown') mB=true;
+  if(e.key==='a'||e.key==='A'||e.key==='ArrowLeft') mL=true;
+  if(e.key==='d'||e.key==='D'||e.key==='ArrowRight')mR=true;
+  if((e.key==='e'||e.key==='E')&&nearestArtwork) openDetail(nearestArtwork.data);
+  if(e.key==='Escape') closeDetail();
+});
+document.addEventListener('keyup',e=>{
+  if(isTouchDevice) return; // joystick owns flags on touch
+  if(e.key==='w'||e.key==='W'||e.key==='ArrowUp')   mF=false;
+  if(e.key==='s'||e.key==='S'||e.key==='ArrowDown') mB=false;
+  if(e.key==='a'||e.key==='A'||e.key==='ArrowLeft') mL=false;
+  if(e.key==='d'||e.key==='D'||e.key==='ArrowRight')mR=false;
+});
+
+const SPEED=3.8, BX=RW/2-0.8, BZ=RD/2-0.8;
+const clock=new THREE.Clock();
+
+// ════════════════════════════════════════════════════════════════
+//  PROXIMITY
+// ════════════════════════════════════════════════════════════════
+const infoPlate=document.getElementById('info-plate');
+let nearestArtwork=null;
+
+function checkProximity(){
+  let near=null, nd=Infinity;
+  wallArtworks.flat().forEach(a=>{
+    const d=camera.position.distanceTo(a.group.position);
+    if(d<4.5&&d<nd){nd=d;near=a;}
+  });
+  if(near){
+    if(near!==nearestArtwork){
+      document.getElementById('plate-title').textContent=near.data.title||'Untitled';
+      document.getElementById('plate-artist').textContent=near.data.artist||'';
+      const ac=document.getElementById('audio-chip');
+      ac.style.display=near.data.audioUrl?'flex':'none';
+    }
+    infoPlate.classList.add('visible');
+    nearestArtwork=near;
+    // Mobile interact button
+    const ib=document.getElementById('interact-btn');
+    ib.classList.add('highlighted');
+    ib.querySelector('.interact-icon').textContent=near.data.audioUrl?'♪':'🖼';
+    ib.querySelector('.interact-label').textContent=near.data.audioUrl?'AUDIO':'DETAILS';
+  } else {
+    infoPlate.classList.remove('visible');
+    nearestArtwork=null;
+    // Mobile interact button
+    const ib=document.getElementById('interact-btn');
+    ib.classList.remove('highlighted');
+    ib.querySelector('.interact-icon').textContent='🖼';
+    ib.querySelector('.interact-label').textContent='DETAILS';
+  }
+}
+
+// Click chips on info plate
+document.getElementById('detail-chip').addEventListener('click',()=>{ if(nearestArtwork) openDetail(nearestArtwork.data); });
+document.getElementById('audio-chip').addEventListener('click',()=>{ if(nearestArtwork){ openDetail(nearestArtwork.data); setTimeout(()=>playAudio(),300); } });
+
+// ════════════════════════════════════════════════════════════════
+//  DETAIL PANEL
+// ════════════════════════════════════════════════════════════════
+const detailPanel=document.getElementById('detail-panel');
+document.getElementById('detail-close').addEventListener('click',closeDetail);
+
+function openDetail(data){
+  document.exitPointerLock();
+  document.body.classList.add('detail-open');
+
+  // Image
+  document.getElementById('detail-img').src=data.url||'';
+
+  // Text fields
+  document.getElementById('detail-title').textContent=data.title||'Untitled';
+  document.getElementById('detail-artist').textContent=data.artist||'';
+  document.getElementById('detail-year').textContent=data.year||'';
+
+  // Description — split on \n\n for paragraphs
+  const descEl=document.getElementById('detail-description');
+  descEl.innerHTML='';
+  if(data.description){
+    data.description.split(/\n\n+/).forEach(para=>{
+      const p=document.createElement('p'); p.textContent=para.trim(); descEl.appendChild(p);
+    });
+  } else {
+    descEl.innerHTML='<p style="color:#444;font-style:italic">No description available.</p>';
+  }
+
+  // Tags
+  const tagsEl=document.getElementById('detail-tags');
+  tagsEl.innerHTML='';
+  (data.tags||[]).forEach(tag=>{ const s=document.createElement('span'); s.className='detail-tag'; s.textContent=tag; tagsEl.appendChild(s); });
+
+  // Audio
+  loadAudioForArtwork(data);
+
+  detailPanel.classList.add('open');
+}
+
+function closeDetail(){
+  detailPanel.classList.remove('open');
+  document.body.classList.remove('detail-open');
+  stopAudio();
+}
+
+// ════════════════════════════════════════════════════════════════
+//  AUDIO PLAYER
+// ════════════════════════════════════════════════════════════════
+const audioEl=document.getElementById('global-audio');
+const playBtn=document.getElementById('play-pause-btn');
+const fillEl=document.getElementById('audio-fill');
+const thumbEl=document.getElementById('audio-thumb');
+const timeEl=document.getElementById('audio-time');
+const audioLabel=document.getElementById('audio-label');
+const audioControls=document.getElementById('audio-controls');
+const audioNoSrc=document.getElementById('audio-no-src');
+const audioTrackName=document.getElementById('audio-track-name');
+
+function loadAudioForArtwork(data){
+  stopAudio();
+  if(data.audioUrl){
+    audioEl.src=data.audioUrl;
+    audioEl.load();
+    audioControls.style.display='flex';
+    audioNoSrc.style.display='none';
+    audioTrackName.textContent=data.audioLabel||'';
+  } else {
+    audioEl.src='';
+    audioControls.style.display='none';
+    audioNoSrc.style.display='block';
+    audioTrackName.textContent='';
+  }
+  updateTimeDisplay();
+}
+
+function playAudio(){
+  if(!audioEl.src) return;
+  audioEl.play().catch(()=>{});
+}
+
+function stopAudio(){
+  if(!audioEl.paused) audioEl.pause();
+  audioEl.currentTime=0;
+  syncAudioUI();
+}
+
+playBtn.addEventListener('click',()=>{
+  if(audioEl.paused) audioEl.play().catch(()=>{});
+  else audioEl.pause();
+});
+
+audioEl.addEventListener('play',()=>{ playBtn.textContent='⏸'; audioLabel.classList.remove('paused'); });
+audioEl.addEventListener('pause',()=>{ playBtn.textContent='▶'; audioLabel.classList.add('paused'); });
+audioEl.addEventListener('ended',()=>{ playBtn.textContent='▶'; audioLabel.classList.add('paused'); syncAudioUI(); });
+audioEl.addEventListener('timeupdate',syncAudioUI);
+
+function syncAudioUI(){
+  const pct=audioEl.duration?audioEl.currentTime/audioEl.duration*100:0;
+  fillEl.style.width=pct+'%';
+  thumbEl.style.left=`calc(${pct}% - 5px)`;
+  updateTimeDisplay();
+}
+
+function updateTimeDisplay(){
+  timeEl.textContent=`${fmt(audioEl.currentTime)} / ${fmt(audioEl.duration||0)}`;
+}
+
+function fmt(s){ const m=Math.floor(s/60); return m+':'+(Math.floor(s%60)+'').padStart(2,'0'); }
+
+// Seek by clicking the progress bar
+document.getElementById('audio-progress-wrap').addEventListener('click',e=>{
+  if(!audioEl.duration) return;
+  const rect=e.currentTarget.getBoundingClientRect();
+  audioEl.currentTime=((e.clientX-rect.left)/rect.width)*audioEl.duration;
+});
+
+// ════════════════════════════════════════════════════════════════
+//  TOAST
+// ════════════════════════════════════════════════════════════════
+const toastEl=document.getElementById('toast');
+let toastTimer;
+function showToast(msg){ clearTimeout(toastTimer); toastEl.textContent=msg; toastEl.classList.add('show'); toastTimer=setTimeout(()=>toastEl.classList.remove('show'),3200); }
+
+// ════════════════════════════════════════════════════════════════
+//  RENDER LOOP
+// ════════════════════════════════════════════════════════════════
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),0.05);
+  // Inject joystick movement flags each frame (no-op on desktop)
+  if(window._joystickTick) window._joystickTick();
+  camera.rotation.order='YXZ'; camera.rotation.y=yaw; camera.rotation.x=pitch;
+  if(mF||mB||mL||mR){
+    const fwd=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+    const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+    vel.set(0,0,0);
+    if(mF)vel.addScaledVector(fwd,  -SPEED*dt);
+    if(mB)vel.addScaledVector(fwd,   SPEED*dt);
+    if(mL)vel.addScaledVector(right, -SPEED*dt);
+    if(mR)vel.addScaledVector(right,  SPEED*dt);
+    camera.position.add(vel);
+    camera.position.x=Math.max(-BX,Math.min(BX,camera.position.x));
+    camera.position.z=Math.max(-BZ,Math.min(BZ,camera.position.z));
+    camera.position.y=1.7;
+  }
+  checkProximity();
+  renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+
+// ════════════════════════════════════════════════════════════════
+//  TEMPLATE EDITOR
+// ════════════════════════════════════════════════════════════════
+let activeWall=0;
+let editorData=wallTemplate.map(w=>w.map(a=>({...a})));
+
+const tPanel=document.getElementById('template-panel');
+const rowsCont=document.getElementById('rows-container');
+
+document.getElementById('template-btn').addEventListener('click',()=>{ document.exitPointerLock(); document.getElementById('gallery-name').value=galleryName; document.getElementById('gallery-curator').value=galleryCurator; renderRows(activeWall); tPanel.classList.add('open'); });
+document.getElementById('close-template').addEventListener('click',closeEditor);
+document.getElementById('cancel-tpl-btn').addEventListener('click',closeEditor);
+function closeEditor(){ tPanel.classList.remove('open'); }
+
+document.querySelectorAll('.wall-tab').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    saveRows();
+    document.querySelectorAll('.wall-tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    activeWall=parseInt(tab.dataset.wall);
+    renderRows(activeWall);
+  });
+});
+
+function renderRows(wi){ rowsCont.innerHTML=''; (editorData[wi]||[]).forEach((item,i)=>addRow(item,i)); renderAddBtn(); }
+
+function addRow(item={},idx){
+  const row=document.createElement('div'); row.className='artwork-row'; row.dataset.index=idx;
+  row.innerHTML=`
+    <span class="row-number">#${idx+1}</span>
+    <div class="row-top">
+      <div><label>Image URL</label><input class="url-input" type="url" placeholder="https://..." value="${esc(item.url||'')}" /></div>
+      <div><label>Title</label><input class="title-input" type="text" placeholder="Untitled" value="${esc(item.title||'')}" /></div>
+      <div><label>Artist</label><input class="artist-input" type="text" placeholder="Unknown" value="${esc(item.artist||'')}" /></div>
+      <button class="delete-row-btn" title="Remove">✕</button>
+    </div>
+    <div class="row-bottom">
+      <div><label>Year / Period</label><input class="year-input" type="text" placeholder="e.g. 1889" value="${esc(item.year||'')}" /></div>
+      <div><label>Audio URL (mp3/ogg)</label><input class="audio-input" type="url" placeholder="https://.../audio.mp3" value="${esc(item.audioUrl||'')}" /></div>
+    </div>
+    <div class="row-bottom" style="margin-top:8px">
+      <div><label>Audio Label</label><input class="audiolabel-input" type="text" placeholder="e.g. Narrated by Dr. Smith" value="${esc(item.audioLabel||'')}" /></div>
+      <div><label>Tags (comma separated)</label><input class="tags-input" type="text" placeholder="Oil on Canvas, Baroque" value="${esc((item.tags||[]).join(', '))}" /></div>
+    </div>
+    <div class="row-full"><label>Description (use blank line for new paragraph)</label><textarea class="desc-input" rows="3" placeholder="Write your description here...">${esc(item.description||'')}</textarea></div>
+  `;
+  row.querySelector('.delete-row-btn').addEventListener('click',()=>row.remove());
+  rowsCont.insertBefore(row,rowsCont.querySelector('#add-row-btn'));
+}
+
+function renderAddBtn(){ if(rowsCont.querySelector('#add-row-btn'))return; const b=document.createElement('button'); b.id='add-row-btn'; b.textContent='+ ADD ARTWORK'; b.addEventListener('click',()=>{ const c=rowsCont.querySelectorAll('.artwork-row').length; addRow({},c); }); rowsCont.appendChild(b); }
+
+function saveRows(){
+  editorData[activeWall]=Array.from(rowsCont.querySelectorAll('.artwork-row')).map(row=>({
+    url:        row.querySelector('.url-input').value.trim(),
+    title:      row.querySelector('.title-input').value.trim()||'Untitled',
+    artist:     row.querySelector('.artist-input').value.trim()||'',
+    year:       row.querySelector('.year-input').value.trim()||'',
+    description:row.querySelector('.desc-input').value.trim()||'',
+    audioUrl:   row.querySelector('.audio-input').value.trim()||'',
+    audioLabel: row.querySelector('.audiolabel-input').value.trim()||'',
+    tags:       row.querySelector('.tags-input').value.split(',').map(t=>t.trim()).filter(Boolean),
+  })).filter(r=>r.url);
+}
+
+document.getElementById('apply-btn').addEventListener('click',()=>{
+  saveRows();
+  galleryName   =document.getElementById('gallery-name').value.trim()||'My Exhibition';
+  galleryCurator=document.getElementById('gallery-curator').value.trim()||'';
+  document.getElementById('header-subtitle').textContent=galleryName!=='My Exhibition'?galleryName:'';
+  document.getElementById('gallery-display-title').textContent=galleryName;
+  document.getElementById('gallery-display-subtitle').textContent=galleryCurator?`Curated by ${galleryCurator}`:'';
+  for(let i=0;i<4;i++) buildWall(i,editorData[i]);
+  closeEditor(); showToast('Gallery updated.');
+});
+
+document.getElementById('clear-wall-btn').addEventListener('click',()=>{ editorData[activeWall]=[]; renderRows(activeWall); });
+
+function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ════════════════════════════════════════════════════════════════
+//  START SCREEN
+// ════════════════════════════════════════════════════════════════
+document.getElementById('gallery-display-title').textContent=galleryName;
+document.getElementById('gallery-display-subtitle').textContent=galleryCurator?`Curated by ${galleryCurator}`:'';
+
+document.getElementById('enter-btn').addEventListener('click',()=>{
+  document.getElementById('start-loading').textContent='LOADING...';
+  const ss=document.getElementById('start-screen');
+  ss.style.opacity='0'; ss.style.pointerEvents='none';
+  setTimeout(()=>{
+    ss.style.display='none';
+    for(let i=0;i<4;i++) buildWall(i,wallTemplate[i]);
+    document.getElementById('header-subtitle').textContent=galleryName!=='My Exhibition'?galleryName:'';
+  },600);
+});
+
+// ════════════════════════════════════════════════════════════════
+//  MOBILE / TOUCH CONTROLS
+//  Left zone  = virtual joystick (movement)
+//  Right zone = swipe to look (camera)
+//  Interact btn = open detail panel
+// ════════════════════════════════════════════════════════════════
+
+// ── Touch device setup ─────────────────────────────────────────
+// isTouchDevice is declared at top of script
+if (isTouchDevice) document.body.classList.add('touch-device');
+
+// ── Joystick state ─────────────────────────────────────────────
+const joystickZone  = document.getElementById('joystick-zone');
+const joystickBase  = document.getElementById('joystick-base');
+const joystickThumb = document.getElementById('joystick-thumb');
+const JOYSTICK_RADIUS = 42; // max thumb travel in px from center
+
+let joyActive   = false;
+let joyTouchId  = null;
+let joyOriginX  = 0, joyOriginY  = 0; // where finger first landed (base center)
+let joyDeltaX   = 0, joyDeltaY   = 0; // normalized -1..1
+
+// Joystick touch start — record origin anywhere in the left zone
+joystickZone.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (joyActive) return; // only one joystick finger
+  const t = e.changedTouches[0];
+  joyTouchId = t.identifier;
+  joyOriginX = t.clientX;
+  joyOriginY = t.clientY;
+  joyActive  = true;
+
+  // Show base ring at touch position
+  joystickBase.style.left = joyOriginX + 'px';
+  joystickBase.style.top  = joyOriginY + 'px';
+  joystickBase.classList.add('active');
+
+  // Reset thumb to center
+  joystickThumb.style.transform = 'translate(-50%, -50%)';
+  joyDeltaX = joyDeltaY = 0;
+}, { passive: false });
+
+joystickZone.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i];
+    if (t.identifier !== joyTouchId) continue;
+
+    const dx = t.clientX - joyOriginX;
+    const dy = t.clientY - joyOriginY;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const clampedDist = Math.min(dist, JOYSTICK_RADIUS);
+    const angle = Math.atan2(dy, dx);
+
+    // Thumb visual position (clamped to base radius)
+    const tx = Math.cos(angle) * clampedDist;
+    const ty = Math.sin(angle) * clampedDist;
+    joystickThumb.style.transform = `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px))`;
+
+    // Normalized joystick output -1..1
+    joyDeltaX = tx / JOYSTICK_RADIUS;
+    joyDeltaY = ty / JOYSTICK_RADIUS;
+  }
+}, { passive: false });
+
+function endJoystick(e) {
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    if (e.changedTouches[i].identifier === joyTouchId) {
+      joyActive = false;
+      joyTouchId = null;
+      joyDeltaX = joyDeltaY = 0;
+      mF = mB = mL = mR = false; // clear movement flags immediately
+      joystickBase.classList.remove('active');
+      joystickThumb.style.transform = 'translate(-50%, -50%)';
+    }
+  }
+}
+joystickZone.addEventListener('touchend',    endJoystick, { passive: false });
+joystickZone.addEventListener('touchcancel', endJoystick, { passive: false });
+
+// ── Look / camera swipe (right zone) ──────────────────────────
+const lookZone   = document.getElementById('look-zone');
+const lookHint   = document.getElementById('look-hint');
+const LOOK_SENS  = 0.004; // radians per pixel
+
+let lookTouchId  = null;
+let lookLastX    = 0, lookLastY = 0;
+let lookHintShown = true;
+
+lookZone.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (lookTouchId !== null) return;
+  const t = e.changedTouches[0];
+  lookTouchId = t.identifier;
+  lookLastX   = t.clientX;
+  lookLastY   = t.clientY;
+  // Hide hint after first use
+  if (lookHintShown) { lookHint.style.opacity = '0'; lookHintShown = false; }
+}, { passive: false });
+
+lookZone.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i];
+    if (t.identifier !== lookTouchId) continue;
+    const ddx = t.clientX - lookLastX;
+    const ddy = t.clientY - lookLastY;
+    lookLastX = t.clientX;
+    lookLastY = t.clientY;
+    // Apply to yaw/pitch (same variables used by mouse)
+    yaw   -= ddx * LOOK_SENS;
+    pitch -= ddy * LOOK_SENS;
+    pitch  = Math.max(-Math.PI/3, Math.min(Math.PI/3, pitch));
+  }
+}, { passive: false });
+
+function endLook(e) {
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    if (e.changedTouches[i].identifier === lookTouchId) {
+      lookTouchId = null;
+    }
+  }
+}
+lookZone.addEventListener('touchend',    endLook, { passive: false });
+lookZone.addEventListener('touchcancel', endLook, { passive: false });
+
+// ── Inject joystick into movement loop ────────────────────────
+// We patch the existing animate() movement block by overriding
+// mF/mB/mL/mR from joystick each frame BEFORE the movement check.
+// We do this cleanly by wrapping the render loop's pre-step.
+const _origAnimate = animate; // already running, we hook into checkProximity
+// Instead of re-patching animate, we inject into the per-frame
+// joystick→flags translation using a global hook called in animate():
+window._joystickTick = function() {
+  if (!isTouchDevice || !joyActive) return;
+  // Threshold to avoid drift
+  const DEAD = 0.12;
+  mF = joyDeltaY < -DEAD;
+  mB = joyDeltaY >  DEAD;
+  mL = joyDeltaX < -DEAD;
+  mR = joyDeltaX >  DEAD;
+};
+
+// ── Interact button ────────────────────────────────────────────
+const interactBtn = document.getElementById('interact-btn');
+
+interactBtn.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (nearestArtwork) openDetail(nearestArtwork.data);
+}, { passive: false });
+</script>
+</body>
+</html>
